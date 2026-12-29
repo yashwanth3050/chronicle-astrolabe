@@ -26,84 +26,120 @@ export class AstrolabeUI {
     this.cy = height / 2;
     this.radius = 152;
 
-    // Player-controlled astrolabe state
-    this.alidadeAngle = 0; // degrees (0 = North/Top, clockwise)
-    this.altitude = 45; // degrees (10..85)
-    this.targetAngle = 128; // target bearing
-    this.targetAltitude = 60; // target altitude
+    // Three independent parchment-seal altitude rings
+    this.rings = [
+      {
+        id: 0,
+        name: "Outer (30°)",
+        innerR: 112,
+        outerR: 146,
+        symbol: "☉",
+        angle: 35,
+        targetAngle: 0,
+        fill: "rgba(232, 208, 158, 0.22)",
+        stroke: "#d4af37",
+      },
+      {
+        id: 1,
+        name: "Middle (45°)",
+        innerR: 72,
+        outerR: 106,
+        symbol: "☽",
+        angle: 220,
+        targetAngle: 0,
+        fill: "rgba(214, 182, 126, 0.24)",
+        stroke: "#e0c26b",
+      },
+      {
+        id: 2,
+        name: "Inner (75°)",
+        innerR: 34,
+        outerR: 66,
+        symbol: "✦",
+        angle: 140,
+        targetAngle: 0,
+        fill: "rgba(196, 158, 98, 0.26)",
+        stroke: "#f0d47e",
+      },
+    ];
 
-    this.angleTolerance = 6; // degrees
-    this.altitudeTolerance = 5; // degrees
+    this.selectedRing = 0; // 0 = Outer, 1 = Middle, 2 = Inner
+    this.ringTolerance = 8; // degrees
     this.isAligned = false;
     this.alignedCount = 0;
-    this.alignmentHold = 0; // seconds held in alignment
 
-    this.dragging = false;
+    // Drag tracking for independent ring rotation
+    this.draggingRing = -1;
+    this.dragStartAngle = 0;
+    this.ringStartAngle = 0;
 
     // Visible interactive buttons on the parchment margins
     this.buttons = [
-      { id: "rot-ccw", x: 52, y: 185, w: 42, h: 28, label: "⟲ Q", action: () => this.rotate(-12) },
-      { id: "rot-cw", x: 100, y: 185, w: 42, h: 28, label: "E ⟳", action: () => this.rotate(12) },
-      { id: "alt-down", x: 52, y: 222, w: 42, h: 28, label: "− S", action: () => this.adjustAltitude(-5) },
-      { id: "alt-up", x: 100, y: 222, w: 42, h: 28, label: "W +", action: () => this.adjustAltitude(5) },
-      { id: "new-target", x: 52, y: 318, w: 90, h: 28, label: "New Star", action: () => this.randomizeTarget() },
-      { id: "reset", x: 52, y: 354, w: 90, h: 28, label: "Reset (R)", action: () => this.reset() },
+      { id: "ring-0", x: 46, y: 182, w: 30, h: 24, label: "I", action: () => (this.selectedRing = 0) },
+      { id: "ring-1", x: 81, y: 182, w: 30, h: 24, label: "II", action: () => (this.selectedRing = 1) },
+      { id: "ring-2", x: 116, y: 182, w: 30, h: 24, label: "III", action: () => (this.selectedRing = 2) },
+      { id: "rot-ccw", x: 46, y: 214, w: 48, h: 28, label: "⟲ Q", action: () => this.rotateSelected(-15) },
+      { id: "rot-cw", x: 98, y: 214, w: 48, h: 28, label: "E ⟳", action: () => this.rotateSelected(15) },
+      { id: "new-seal", x: 46, y: 318, w: 100, h: 28, label: "New Seal", action: () => this.randomizeTargets() },
+      { id: "reset", x: 46, y: 354, w: 100, h: 28, label: "Reset (R)", action: () => this.reset() },
     ];
   }
 
   reset() {
-    this.alidadeAngle = 0;
-    this.altitude = 45;
-    this.alignmentHold = 0;
-    this.targetAngle = 128;
-    this.targetAltitude = 60;
+    this.rings[0].angle = 35;
+    this.rings[1].angle = 220;
+    this.rings[2].angle = 140;
+    for (const r of this.rings) r.targetAngle = 0;
+    this.selectedRing = 0;
   }
 
-  randomizeTarget() {
-    this.targetAngle = Math.floor(Math.random() * 36) * 10;
-    this.targetAltitude = 20 + Math.floor(Math.random() * 13) * 5;
-    this.alignmentHold = 0;
+  randomizeTargets() {
+    for (const r of this.rings) {
+      r.targetAngle = Math.floor(Math.random() * 24) * 15;
+    }
   }
 
-  rotate(deg) {
-    this.alidadeAngle = normalizeDeg(this.alidadeAngle + deg);
+  rotateSelected(deg) {
+    const ring = this.rings[this.selectedRing];
+    ring.angle = normalizeDeg(ring.angle + deg);
   }
 
-  adjustAltitude(deg) {
-    this.altitude = Math.max(10, Math.min(85, this.altitude + deg));
-  }
-
-  altitudeToRadius(alt) {
-    // 90° = center, 0° = outer rim
-    return ((90 - alt) / 90) * this.radius;
+  getRingAtPoint(mx, my) {
+    const dist = Math.hypot(mx - this.cx, my - this.cy);
+    for (const ring of this.rings) {
+      if (dist >= ring.innerR && dist <= ring.outerR) {
+        return ring.id;
+      }
+    }
+    return -1;
   }
 
   update(dt, input) {
-    // Keyboard continuous controls
-    const rotSpeed = 68; // deg/s
-    const altSpeed = 32; // deg/s
+    // Select ring with 1/2/3 or Tab
+    if (input.wasKeyJustPressed("Digit1")) this.selectedRing = 0;
+    if (input.wasKeyJustPressed("Digit2")) this.selectedRing = 1;
+    if (input.wasKeyJustPressed("Digit3")) this.selectedRing = 2;
+    if (input.wasKeyJustPressed("Tab")) {
+      this.selectedRing = (this.selectedRing + 1) % this.rings.length;
+    }
 
+    // Rotate selected ring with keyboard
+    const rotSpeed = 72; // deg/s
     if (input.isKeyDown("KeyQ") || input.isKeyDown("KeyA") || input.isKeyDown("ArrowLeft")) {
-      this.rotate(-rotSpeed * dt);
+      this.rotateSelected(-rotSpeed * dt);
     }
     if (input.isKeyDown("KeyE") || input.isKeyDown("KeyD") || input.isKeyDown("ArrowRight")) {
-      this.rotate(rotSpeed * dt);
-    }
-    if (input.isKeyDown("KeyW") || input.isKeyDown("ArrowUp")) {
-      this.adjustAltitude(altSpeed * dt);
-    }
-    if (input.isKeyDown("KeyS") || input.isKeyDown("ArrowDown")) {
-      this.adjustAltitude(-altSpeed * dt);
+      this.rotateSelected(rotSpeed * dt);
     }
     if (input.wasKeyJustPressed("KeyR")) {
       this.reset();
     }
     if (input.wasKeyJustPressed("Space") && this.isAligned) {
       this.alignedCount += 1;
-      this.randomizeTarget();
+      this.randomizeTargets();
     }
 
-    // Mouse click handling for buttons & direct astrolabe dragging
+    // Mouse buttons & independent ring dragging
     const mx = input.mouse.x;
     const my = input.mouse.y;
 
@@ -118,43 +154,35 @@ export class AstrolabeUI {
       }
 
       if (!hitButton) {
-        const dist = Math.hypot(mx - this.cx, my - this.cy);
-        if (dist <= this.radius + 20) {
-          this.dragging = true;
+        const hitRing = this.getRingAtPoint(mx, my);
+        if (hitRing !== -1) {
+          this.selectedRing = hitRing;
+          this.draggingRing = hitRing;
+          this.dragStartAngle = (Math.atan2(my - this.cy, mx - this.cx) * 180) / Math.PI;
+          this.ringStartAngle = this.rings[hitRing].angle;
         }
       }
     }
 
     if (!input.mouse.isDown) {
-      this.dragging = false;
+      this.draggingRing = -1;
     }
 
-    if (this.dragging) {
-      const dx = mx - this.cx;
-      const dy = my - this.cy;
-      const angleRad = Math.atan2(dy, dx) + Math.PI / 2;
-      this.alidadeAngle = normalizeDeg((angleRad * 180) / Math.PI);
-
-      const dist = Math.min(this.radius, Math.hypot(dx, dy));
-      this.altitude = Math.max(10, Math.min(85, 90 - (dist / this.radius) * 90));
+    if (this.draggingRing !== -1) {
+      const currentAngle = (Math.atan2(my - this.cy, mx - this.cx) * 180) / Math.PI;
+      const delta = currentAngle - this.dragStartAngle;
+      this.rings[this.draggingRing].angle = normalizeDeg(this.ringStartAngle + delta);
     }
 
-    // Compute alignment state
-    const angleErr = shortestAngleDiff(this.alidadeAngle, this.targetAngle);
-    const altErr = Math.abs(this.altitude - this.targetAltitude);
-    this.isAligned = angleErr <= this.angleTolerance && altErr <= this.altitudeTolerance;
-
-    if (this.isAligned) {
-      this.alignmentHold += dt;
-    } else {
-      this.alignmentHold = Math.max(0, this.alignmentHold - dt * 2);
-    }
+    // Check if all three rings are aligned with their seal targets
+    this.isAligned = this.rings.every(
+      (r) => shortestAngleDiff(r.angle, r.targetAngle) <= this.ringTolerance
+    );
   }
 
   render(ctx, input) {
     this.drawAltitudeRings(ctx);
-    this.drawTargetStar(ctx);
-    this.drawAlidade(ctx);
+    this.drawCenterSealPin(ctx);
     this.drawLeftControls(ctx, input);
     this.drawRightAlignmentPanel(ctx);
     this.drawNavigationBar(ctx);
@@ -164,40 +192,81 @@ export class AstrolabeUI {
     ctx.save();
     ctx.translate(this.cx, this.cy);
 
-    const ringAlts = [15, 30, 45, 60, 75];
-    ctx.font = 'italic 10px "Georgia", serif';
-    ctx.textAlign = "center";
-    ctx.textBaseline = "middle";
+    // Draw outer-to-inner parchment-seal altitude rings
+    for (const ring of this.rings) {
+      const isSelected = ring.id === this.selectedRing;
+      const err = shortestAngleDiff(ring.angle, ring.targetAngle);
+      const aligned = err <= this.ringTolerance;
+      const midR = (ring.innerR + ring.outerR) / 2;
 
-    for (const alt of ringAlts) {
-      const r = this.altitudeToRadius(alt);
-      const isHighlighted = Math.abs(this.altitude - alt) < 3;
-
-      ctx.strokeStyle = isHighlighted
-        ? "rgba(255, 224, 128, 0.72)"
-        : "rgba(224, 185, 86, 0.28)";
-      ctx.lineWidth = isHighlighted ? 1.8 : 1;
-      ctx.setLineDash(alt === 45 ? [5, 4] : []);
+      // Target seal notch on the stationary frame
+      const tRad = ((ring.targetAngle - 90) * Math.PI) / 180;
+      ctx.save();
+      ctx.strokeStyle = aligned ? "#68e0a0" : "rgba(255, 210, 115, 0.7)";
+      ctx.lineWidth = 2;
       ctx.beginPath();
-      ctx.arc(0, 0, r, 0, TWO_PI);
+      ctx.moveTo(Math.cos(tRad) * (ring.outerR - 4), Math.sin(tRad) * (ring.outerR - 4));
+      ctx.lineTo(Math.cos(tRad) * (ring.outerR + 5), Math.sin(tRad) * (ring.outerR + 5));
+      ctx.stroke();
+      ctx.restore();
+
+      // Rotated ring body
+      ctx.save();
+      ctx.rotate((ring.angle * Math.PI) / 180);
+
+      // Ring parchment band fill
+      ctx.beginPath();
+      ctx.arc(0, 0, ring.outerR, 0, TWO_PI);
+      ctx.arc(0, 0, ring.innerR, 0, TWO_PI, true);
+      ctx.fillStyle = aligned
+        ? "rgba(88, 198, 142, 0.24)"
+        : isSelected
+          ? "rgba(245, 216, 138, 0.3)"
+          : ring.fill;
+      ctx.fill();
+
+      // Ring borders
+      ctx.strokeStyle = aligned ? "#68e0a0" : isSelected ? "#ffe38a" : ring.stroke;
+      ctx.lineWidth = isSelected ? 2.4 : 1.4;
+      ctx.beginPath();
+      ctx.arc(0, 0, ring.outerR, 0, TWO_PI);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.arc(0, 0, ring.innerR, 0, TWO_PI);
       ctx.stroke();
 
-      ctx.fillStyle = "rgba(245, 225, 165, 0.72)";
-      ctx.fillText(`${alt}°`, 0, -r + 8);
+      // Rotating degree ticks engraved on each ring
+      const tickCount = ring.id === 0 ? 36 : ring.id === 1 ? 24 : 16;
+      ctx.strokeStyle = isSelected ? "rgba(255, 232, 160, 0.78)" : "rgba(224, 185, 86, 0.45)";
+      ctx.lineWidth = 1;
+      for (let i = 0; i < tickCount; i++) {
+        const a = (i / tickCount) * TWO_PI;
+        const innerTick = i % 3 === 0 ? ring.innerR + 2 : ring.outerR - 8;
+        ctx.beginPath();
+        ctx.moveTo(Math.cos(a) * innerTick, Math.sin(a) * innerTick);
+        ctx.lineTo(Math.cos(a) * (ring.outerR - 2), Math.sin(a) * (ring.outerR - 2));
+        ctx.stroke();
+      }
+
+      // Wax/parchment seal emblem positioned at ring's top (0° local)
+      ctx.fillStyle = aligned ? "#2f8f5b" : "#7a2319";
+      ctx.strokeStyle = "#f5dc8c";
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.arc(0, -midR, 11, 0, TWO_PI);
+      ctx.fill();
+      ctx.stroke();
+
+      ctx.fillStyle = "#fff1c7";
+      ctx.font = 'bold 12px "Georgia", serif';
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.fillText(ring.symbol, 0, -midR);
+
+      ctx.restore();
     }
-    ctx.setLineDash([]);
 
-    // Active player altitude ring
-    const activeR = this.altitudeToRadius(this.altitude);
-    ctx.strokeStyle = this.isAligned
-      ? "rgba(104, 224, 160, 0.85)"
-      : "rgba(122, 198, 255, 0.75)";
-    ctx.lineWidth = 2;
-    ctx.beginPath();
-    ctx.arc(0, 0, activeR, 0, TWO_PI);
-    ctx.stroke();
-
-    // Cardinal bearing labels around outer rim
+    // Cardinal reference labels around outer rim
     const cardinals = [
       { label: "N 0°", a: 0 },
       { label: "E 90°", a: 90 },
@@ -206,105 +275,33 @@ export class AstrolabeUI {
     ];
     ctx.fillStyle = "#f5dc8c";
     ctx.font = 'bold 11px "Georgia", serif';
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
     for (const c of cardinals) {
       const rad = ((c.a - 90) * Math.PI) / 180;
-      ctx.fillText(c.label, Math.cos(rad) * (this.radius + 18), Math.sin(rad) * (this.radius + 18));
+      ctx.fillText(c.label, Math.cos(rad) * (this.radius + 14), Math.sin(rad) * (this.radius + 14));
     }
 
     ctx.restore();
   }
 
-  drawTargetStar(ctx) {
-    const rad = ((this.targetAngle - 90) * Math.PI) / 180;
-    const r = this.altitudeToRadius(this.targetAltitude);
-    const tx = this.cx + Math.cos(rad) * r;
-    const ty = this.cy + Math.sin(rad) * r;
-
-    ctx.save();
-    ctx.translate(tx, ty);
-
-    // Glow
-    const glow = ctx.createRadialGradient(0, 0, 2, 0, 0, 22);
-    glow.addColorStop(
-      0,
-      this.isAligned ? "rgba(104, 224, 160, 0.85)" : "rgba(255, 200, 90, 0.75)"
-    );
-    glow.addColorStop(1, "rgba(255, 200, 90, 0)");
-    ctx.fillStyle = glow;
-    ctx.beginPath();
-    ctx.arc(0, 0, 22, 0, TWO_PI);
-    ctx.fill();
-
-    // Target reticle ring
-    ctx.strokeStyle = this.isAligned ? "#68e0a0" : "rgba(255, 210, 115, 0.85)";
-    ctx.lineWidth = 1.4;
-    ctx.beginPath();
-    ctx.arc(0, 0, 11, 0, TWO_PI);
-    ctx.stroke();
-
-    // 4-point star
-    ctx.fillStyle = this.isAligned ? "#b8ffda" : "#fff0be";
-    ctx.beginPath();
-    ctx.moveTo(0, -8);
-    ctx.lineTo(2.2, -2.2);
-    ctx.lineTo(8, 0);
-    ctx.lineTo(2.2, 2.2);
-    ctx.lineTo(0, 8);
-    ctx.lineTo(-2.2, 2.2);
-    ctx.lineTo(-8, 0);
-    ctx.lineTo(-2.2, -2.2);
-    ctx.closePath();
-    ctx.fill();
-
-    ctx.restore();
-  }
-
-  drawAlidade(ctx) {
-    const rad = ((this.alidadeAngle - 90) * Math.PI) / 180;
-    const activeR = this.altitudeToRadius(this.altitude);
-    const px = Math.cos(rad) * activeR;
-    const py = Math.sin(rad) * activeR;
-
+  drawCenterSealPin(ctx) {
     ctx.save();
     ctx.translate(this.cx, this.cy);
 
-    // Alidade sighting bar
-    ctx.save();
-    ctx.rotate(rad);
-    ctx.strokeStyle = this.isAligned ? "#68e0a0" : "#e6be58";
-    ctx.lineWidth = 3;
     ctx.beginPath();
-    ctx.moveTo(-this.radius * 0.72, 0);
-    ctx.lineTo(this.radius, 0);
+    ctx.arc(0, 0, 22, 0, TWO_PI);
+    ctx.fillStyle = this.isAligned ? "#1f593b" : "#6e261b";
+    ctx.fill();
+    ctx.strokeStyle = this.isAligned ? "#68e0a0" : "#e0b956";
+    ctx.lineWidth = 2.4;
     ctx.stroke();
 
-    // Pointer tip
-    ctx.fillStyle = this.isAligned ? "#68e0a0" : "#f5dc8c";
-    ctx.beginPath();
-    ctx.moveTo(this.radius + 8, 0);
-    ctx.lineTo(this.radius - 6, -5);
-    ctx.lineTo(this.radius - 6, 5);
-    ctx.closePath();
-    ctx.fill();
-    ctx.restore();
-
-    // Active altitude sight node
-    ctx.beginPath();
-    ctx.arc(px, py, 6.5, 0, TWO_PI);
-    ctx.fillStyle = this.isAligned ? "#68e0a0" : "#7ac6ff";
-    ctx.fill();
-    ctx.strokeStyle = "#141d33";
-    ctx.lineWidth = 2;
-    ctx.stroke();
-
-    // Center pin
-    ctx.beginPath();
-    ctx.arc(0, 0, 7, 0, TWO_PI);
-    ctx.fillStyle = "#c89b3c";
-    ctx.fill();
-    ctx.strokeStyle = "#5c2317";
-    ctx.lineWidth = 2;
-    ctx.stroke();
+    ctx.fillStyle = this.isAligned ? "#b8ffda" : "#f5dc8c";
+    ctx.font = 'bold 15px "Georgia", serif';
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillText(this.isAligned ? "✦" : "☤", 0, 1);
 
     ctx.restore();
   }
@@ -312,6 +309,7 @@ export class AstrolabeUI {
   drawLeftControls(ctx, input) {
     const mx = input.mouse.x;
     const my = input.mouse.y;
+    const activeRing = this.rings[this.selectedRing];
 
     ctx.save();
     ctx.fillStyle = "#5c2317";
@@ -319,16 +317,21 @@ export class AstrolabeUI {
     ctx.textAlign = "left";
     ctx.fillText("Astrolabe Controls", 44, 168);
 
-    ctx.fillStyle = "rgba(74, 42, 22, 0.85)";
+    ctx.fillStyle = "rgba(74, 42, 22, 0.88)";
     ctx.font = 'italic 11px "Georgia", serif';
-    ctx.fillText(`Bearing: ${Math.round(this.alidadeAngle)}°`, 46, 268);
-    ctx.fillText(`Altitude: ${Math.round(this.altitude)}°`, 46, 286);
+    ctx.fillText(`Active: ${activeRing.name}`, 46, 268);
+    ctx.fillText(`Angle: ${Math.round(activeRing.angle)}°`, 46, 286);
 
     for (const btn of this.buttons) {
       const hovered = mx >= btn.x && mx <= btn.x + btn.w && my >= btn.y && my <= btn.y + btn.h;
+      const isSelectedRingBtn = btn.id === `ring-${this.selectedRing}`;
 
-      ctx.fillStyle = hovered ? "#d9b664" : "#efe0bc";
-      ctx.strokeStyle = hovered ? "#5c2317" : "#8c6230";
+      ctx.fillStyle = isSelectedRingBtn
+        ? "#c89b3c"
+        : hovered
+          ? "#d9b664"
+          : "#efe0bc";
+      ctx.strokeStyle = isSelectedRingBtn || hovered ? "#5c2317" : "#8c6230";
       ctx.lineWidth = 1.5;
 
       ctx.beginPath();
@@ -348,16 +351,14 @@ export class AstrolabeUI {
 
   drawRightAlignmentPanel(ctx) {
     const x = 824;
-    const angleErr = Math.round(shortestAngleDiff(this.alidadeAngle, this.targetAngle));
-    const altErr = Math.round(Math.abs(this.altitude - this.targetAltitude));
 
     ctx.save();
     ctx.fillStyle = "#5c2317";
     ctx.font = 'bold 12px "Georgia", serif';
     ctx.textAlign = "left";
-    ctx.fillText("Alignment Status", x, 168);
+    ctx.fillText("Seal Alignment", x, 168);
 
-    // Status badge
+    // Overall status badge
     ctx.fillStyle = this.isAligned ? "#1f593b" : "#5c2c1e";
     ctx.beginPath();
     ctx.roundRect(x, 182, 108, 28, 4);
@@ -370,26 +371,25 @@ export class AstrolabeUI {
     ctx.font = 'bold 11px "Georgia", serif';
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
-    ctx.fillText(this.isAligned ? "✦ ALIGNED ✦" : "CALIBRATING", x + 54, 196);
+    ctx.fillText(this.isAligned ? "✦ SEAL OPEN ✦" : "UNALIGNED", x + 54, 196);
 
-    // Target readings & error deltas
+    // Per-ring alignment readout & meter bar
     ctx.textAlign = "left";
-    ctx.fillStyle = "rgba(74, 42, 22, 0.9)";
-    ctx.font = 'italic 11px "Georgia", serif';
-    ctx.fillText(`Target Az: ${Math.round(this.targetAngle)}°`, x, 232);
-    ctx.fillText(`Target Alt: ${Math.round(this.targetAltitude)}°`, x, 250);
-    ctx.fillText(`Δ Azimuth: ${angleErr}°`, x, 276);
-    ctx.fillText(`Δ Altitude: ${altErr}°`, x, 294);
+    this.rings.forEach((ring, i) => {
+      const y = 232 + i * 38;
+      const err = Math.round(shortestAngleDiff(ring.angle, ring.targetAngle));
+      const aligned = err <= this.ringTolerance;
+      const pct = Math.max(0, 1 - err / 90);
 
-    // Alignment meter bars
-    const azPct = Math.max(0, 1 - angleErr / 60);
-    const altPct = Math.max(0, 1 - altErr / 45);
-    this.drawMeterBar(ctx, x, 316, 108, 8, azPct, this.isAligned);
-    this.drawMeterBar(ctx, x, 332, 108, 8, altPct, this.isAligned);
+      ctx.fillStyle = aligned ? "#1f593b" : "rgba(74, 42, 22, 0.9)";
+      ctx.font = 'italic 11px "Georgia", serif';
+      ctx.fillText(`${ring.symbol} Ring ${i + 1}: Δ ${err}°`, x, y);
+      this.drawMeterBar(ctx, x, y + 10, 108, 7, pct, aligned);
+    });
 
     ctx.fillStyle = "#5c2317";
     ctx.font = 'bold 11px "Georgia", serif';
-    ctx.fillText(`Charts Logged: ${this.alignedCount}`, x, 362);
+    ctx.fillText(`Seals Logged: ${this.alignedCount}`, x, 362);
 
     if (this.isAligned) {
       ctx.fillStyle = "#1f593b";
@@ -416,7 +416,7 @@ export class AstrolabeUI {
     ctx.font = 'italic 11px "Georgia", serif';
     ctx.textAlign = "center";
     ctx.fillText(
-      "Drag astrolabe or use Q/E (A/D) to rotate alidade · W/S to adjust altitude · Align with star & press Space to log",
+      "Drag any ring directly (or press 1/2/3 & Q/E) to align each wax seal with its rim notch · Space to log",
       this.cx,
       this.height - 68
     );
