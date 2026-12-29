@@ -1,4 +1,5 @@
 import { GAME_CONFIG } from "./config.js";
+import { ManuscriptEnvironment } from "./manuscript.js";
 
 export class Game {
   constructor(canvas, ctx, input) {
@@ -8,6 +9,8 @@ export class Game {
 
     this.width = GAME_CONFIG.WIDTH;
     this.height = GAME_CONFIG.HEIGHT;
+
+    this.environment = new ManuscriptEnvironment(this.width, this.height);
 
     this.isRunning = false;
     this.rafId = null;
@@ -102,28 +105,10 @@ export class Game {
   render() {
     const ctx = this.ctx;
 
-    // Clear canvas
-    ctx.fillStyle = GAME_CONFIG.BACKGROUND_COLOR;
-    ctx.fillRect(0, 0, this.width, this.height);
+    // Render medieval illuminated manuscript environment
+    this.environment.render(ctx, this.elapsedTime);
 
-    // Subtle background grid
-    ctx.strokeStyle = "rgba(255, 255, 255, 0.04)";
-    ctx.lineWidth = 1;
-    const step = 48;
-    for (let x = step; x < this.width; x += step) {
-      ctx.beginPath();
-      ctx.moveTo(x, 0);
-      ctx.lineTo(x, this.height);
-      ctx.stroke();
-    }
-    for (let y = step; y < this.height; y += step) {
-      ctx.beginPath();
-      ctx.moveTo(0, y);
-      ctx.lineTo(this.width, y);
-      ctx.stroke();
-    }
-
-    // Draw player placeholder
+    // Draw player placeholder (small gilded astrolabe pointer)
     ctx.beginPath();
     ctx.arc(this.player.x, this.player.y, this.player.radius, 0, Math.PI * 2);
     ctx.fillStyle = this.player.color;
@@ -132,15 +117,13 @@ export class Game {
     ctx.lineWidth = 2;
     ctx.stroke();
 
-    // Minimal HUD
-    ctx.fillStyle = "rgba(230, 233, 242, 0.85)";
-    ctx.font = "14px system-ui, -apple-system, sans-serif";
-    ctx.fillText(`FPS: ${this.fps}`, 16, 26);
-    ctx.fillText("Move: WASD / Arrows  |  Reset: R", 16, 48);
-    ctx.fillText(
-      `Mouse: ${Math.round(this.input.mouse.x)}, ${Math.round(this.input.mouse.y)}`,
-      16,
-      this.height - 16
-    );
+    // Minimal HUD tucked into the top corners of the parchment
+    ctx.fillStyle = "rgba(74, 42, 22, 0.8)";
+    ctx.font = 'italic 12px "Georgia", serif';
+    ctx.textAlign = "left";
+    ctx.fillText(`FPS: ${this.fps}`, 36, 36);
+    ctx.textAlign = "right";
+    ctx.fillText("WASD / Arrows  ·  Reset: R", this.width - 36, 36);
+    ctx.textAlign = "left";
   }
 }
